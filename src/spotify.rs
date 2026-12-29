@@ -59,8 +59,17 @@ impl Ui {
     }
 }
 
-fn data_dir() -> PathBuf {
+pub fn data_dir() -> PathBuf {
     dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Emberline")
+}
+
+/// The release app has no console, so problems are written here.
+pub fn log(message: &str) {
+    use std::io::Write;
+    let _ = std::fs::create_dir_all(data_dir());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("error.log")) {
+        let _ = writeln!(f, "{message}");
+    }
 }
 
 async fn login() -> anyhow::Result<Session> {
@@ -74,6 +83,7 @@ async fn login() -> anyhow::Result<Session> {
             let token = tokio::task::spawn_blocking(move || {
                 OAuthClientBuilder::new(&client_id, "http://127.0.0.1:8898/login", vec!["streaming", "playlist-read-private"])
                     .open_in_browser()
+                    .with_custom_message("Signed in. You can close this tab and go back to Emberline.")
                     .build()?
                     .get_access_token()
             })
@@ -180,6 +190,7 @@ fn fetch_cover(url: String, ui: Ui) {
 pub async fn run(mut rx: UnboundedReceiver<Command>, ui: Ui) {
     ui.send(Update::Status("Signing in. Check your browser.".into()));
     if let Err(e) = serve(&mut rx, &ui).await {
+        log(&format!("{e:?}"));
         ui.send(Update::Status(format!("Error: {e}. Restart to try again.")));
     }
 }

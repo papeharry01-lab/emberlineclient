@@ -249,6 +249,9 @@ impl eframe::App for App {
 }
 
 fn main() -> eframe::Result {
+    // Pick the one TLS backend before anything opens a connection.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    std::panic::set_hook(Box::new(|info| spotify::log(&info.to_string())));
     let demo = std::env::args().any(|a| a == "--demo");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_title("Emberline").with_inner_size([1100.0, 680.0]).with_min_inner_size([760.0, 460.0]),
@@ -270,7 +273,11 @@ fn main() -> eframe::Result {
         } else {
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
-                rt.block_on(spotify::run(cmd_rx, handle));
+                let ui = handle.clone();
+                let run = std::panic::AssertUnwindSafe(|| rt.block_on(spotify::run(cmd_rx, handle)));
+                if std::panic::catch_unwind(run).is_err() {
+                    ui.send(Update::Status(format!("Something broke. See {}", spotify::data_dir().join("error.log").display())));
+                }
             });
         }
         Ok(Box::new(App {
